@@ -1,0 +1,84 @@
+# Example orchestrator configuration
+project: market-make
+workdir: /Users/sakshamjindal/work/market-make
+
+phases:
+  - id: "0"
+    name: "Interfaces"
+    agents:
+      - id: "0"
+        name: "Coordinator"
+        mode: interactive
+        prompt: |
+          Create shared interfaces and models for the trading system.
+          Focus on:
+          - ITradeExecutor interface
+          - Order/Position/Account models
+          - Base agent interface
+        scope:
+          - app/interfaces/**
+          - app/models/**
+
+  - id: "1"
+    name: "Core Modules"
+    depends_on: ["0"]
+    agents:
+      - id: "1.1"
+        name: "Agent Module"
+        mode: interactive
+        prompt: |
+          Implement the Agent Module for LLM trading agents.
+        scope:
+          - app/agents/**
+          - tests/test_agents/**
+
+      - id: "1.2"
+        name: "Data Module"
+        mode: interactive
+        prompt: |
+          Implement the Data Module for market data.
+        scope:
+          - app/data/**
+          - tests/test_data/**
+
+      - id: "1.3"
+        name: "Execution Module"
+        mode: interactive
+        prompt: |
+          Implement the Execution Module for trade execution.
+        scope:
+          - app/execution/**
+          - tests/test_execution/**
+
+      - id: "1.4"
+        name: "Repository Module"
+        mode: interactive
+        prompt: |
+          Implement the Repository Module for data persistence.
+        scope:
+          - app/repositories/**
+          - tests/test_repositories/**
+
+  - id: "2"
+    name: "Integration"
+    depends_on: ["1"]
+    agents:
+      - id: "2.1"
+        name: "Trading Service"
+        mode: interactive
+        prompt: |
+          Integrate all modules into the Trading Service.
+        scope:
+          - app/services/**
+
+      - id: "2.2"
+        name: "CLI"
+        mode: interactive
+        prompt: |
+          Create CLI commands for the trading system.
+        scope:
+          - app/cli/**
+
+signals:
+  done_file: ".orchestrator/{agent_id}.done"
+  output_file: ".orchestrator/{agent_id}.log"
