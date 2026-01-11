@@ -5,7 +5,14 @@ from typing import Any
 
 import yaml
 
-from .models import Agent, AgentMode, OrchestratorConfig, Phase
+from .models import (
+    Agent,
+    AgentMode,
+    OrchestratorConfig,
+    Phase,
+    Plan,
+    PlanStep,
+)
 
 
 def load_config(config_path: Path) -> OrchestratorConfig:
@@ -30,6 +37,50 @@ def load_config(config_path: Path) -> OrchestratorConfig:
     return parse_config(data)
 
 
+def parse_plan_step(data: dict[str, Any]) -> PlanStep:
+    """Parse a plan step from config.
+
+    Args:
+        data: Step configuration dictionary.
+
+    Returns:
+        PlanStep instance.
+    """
+    substeps = []
+    for substep_data in data.get("substeps", []):
+        substeps.append(parse_plan_step(substep_data))
+
+    return PlanStep(
+        id=str(data.get("id", "")),
+        description=data.get("description", ""),
+        done=data.get("done", False),
+        substeps=substeps,
+    )
+
+
+def parse_plan(data: dict[str, Any]) -> Plan:
+    """Parse a plan from config.
+
+    Args:
+        data: Plan configuration dictionary.
+
+    Returns:
+        Plan instance.
+    """
+    steps = []
+    for step_data in data.get("steps", []):
+        steps.append(parse_plan_step(step_data))
+
+    return Plan(
+        title=data.get("title", "Untitled Plan"),
+        goal=data.get("goal", ""),
+        context=data.get("context", ""),
+        steps=steps,
+        references=data.get("references", []),
+        acceptance_criteria=data.get("acceptance_criteria", []),
+    )
+
+
 def parse_config(data: dict[str, Any]) -> OrchestratorConfig:
     """Parse configuration dictionary into OrchestratorConfig.
 
@@ -46,6 +97,11 @@ def parse_config(data: dict[str, Any]) -> OrchestratorConfig:
         raise ValueError("Config missing required field: project")
     if "workdir" not in data:
         raise ValueError("Config missing required field: workdir")
+
+    # Parse main plan if present
+    main_plan = None
+    if "plan" in data:
+        main_plan = parse_plan(data["plan"])
 
     phases = []
     for phase_data in data.get("phases", []):
@@ -67,6 +123,8 @@ def parse_config(data: dict[str, Any]) -> OrchestratorConfig:
         done_file_pattern=done_pattern,
         output_file_pattern=output_pattern,
         session_name=data.get("session_name", ""),
+        plan=main_plan,
+        description=data.get("description", ""),
     )
 
 
@@ -83,6 +141,11 @@ def parse_phase(data: dict[str, Any]) -> Phase:
     if not phase_id:
         raise ValueError("Phase missing required field: id")
 
+    # Parse phase plan if present
+    phase_plan = None
+    if "plan" in data:
+        phase_plan = parse_plan(data["plan"])
+
     agents = []
     for agent_data in data.get("agents", []):
         agent = parse_agent(agent_data, phase_id)
@@ -93,6 +156,9 @@ def parse_phase(data: dict[str, Any]) -> Phase:
         name=data.get("name", f"Phase {phase_id}"),
         agents=agents,
         depends_on=data.get("depends_on", []),
+        description=data.get("description", ""),
+        plan=phase_plan,
+        contributes_to=data.get("contributes_to", []),
     )
 
 
@@ -117,6 +183,11 @@ def parse_agent(data: dict[str, Any], phase_id: str) -> Agent:
         else AgentMode.INTERACTIVE
     )
 
+    # Parse agent plan if present
+    agent_plan = None
+    if "plan" in data:
+        agent_plan = parse_plan(data["plan"])
+
     return Agent(
         id=agent_id,
         name=data.get("name", f"Agent {agent_id}"),
@@ -124,6 +195,8 @@ def parse_agent(data: dict[str, Any], phase_id: str) -> Agent:
         scope=data.get("scope", []),
         mode=mode,
         phase_id=phase_id,
+        plan=agent_plan,
+        contributes_to=data.get("contributes_to", []),
     )
 
 
@@ -160,6 +233,41 @@ def create_default_config(
     )
 
 
+def plan_to_dict(plan: Plan) -> dict[str, Any]:
+    """Convert a Plan to a dictionary for YAML serialization.
+
+    Args:
+        plan: Plan to convert.
+
+    Returns:
+        Dictionary representation.
+    """
+    def step_to_dict(step: PlanStep) -> dict[str, Any]:
+        d = {
+            "id": step.id,
+            "description": step.description,
+        }
+        if step.done:
+            d["done"] = True
+        if step.substeps:
+            d["substeps"] = [step_to_dict(s) for s in step.substeps]
+        return d
+
+    d = {
+        "title": plan.title,
+        "goal": plan.goal,
+    }
+    if plan.context:
+        d["context"] = plan.context
+    if plan.steps:
+        d["steps"] = [step_to_dict(s) for s in plan.steps]
+    if plan.references:
+        d["references"] = plan.references
+    if plan.acceptance_criteria:
+        d["acceptance_criteria"] = plan.acceptance_criteria
+    return d
+
+
 def save_config(config: OrchestratorConfig, path: Path) -> None:
     """Save configuration to YAML file.
 
@@ -170,21 +278,31 @@ def save_config(config: OrchestratorConfig, path: Path) -> None:
     data = {
         "project": config.project,
         "workdir": str(config.workdir),
-        "phases": [],
-        "signals": {
-            "done_file": config.done_file_pattern,
-            "output_file": config.output_file_pattern,
-        },
     }
+
+    if config.description:
+        data["description"] = config.description
+
+    if config.plan:
+        data["plan"] = plan_to_dict(config.plan)
+
+    data["phases"] = []
 
     for phase in config.phases:
         phase_data = {
             "id": phase.id,
             "name": phase.name,
-            "agents": [],
         }
+        if phase.description:
+            phase_data["description"] = phase.description
         if phase.depends_on:
             phase_data["depends_on"] = phase.depends_on
+        if phase.contributes_to:
+            phase_data["contributes_to"] = phase.contributes_to
+        if phase.plan:
+            phase_data["plan"] = plan_to_dict(phase.plan)
+
+        phase_data["agents"] = []
 
         for agent in phase.agents:
             agent_data = {
@@ -196,10 +314,19 @@ def save_config(config: OrchestratorConfig, path: Path) -> None:
                 agent_data["scope"] = agent.scope
             if agent.mode != AgentMode.INTERACTIVE:
                 agent_data["mode"] = agent.mode.value
+            if agent.contributes_to:
+                agent_data["contributes_to"] = agent.contributes_to
+            if agent.plan:
+                agent_data["plan"] = plan_to_dict(agent.plan)
 
             phase_data["agents"].append(agent_data)
 
         data["phases"].append(phase_data)
+
+    data["signals"] = {
+        "done_file": config.done_file_pattern,
+        "output_file": config.output_file_pattern,
+    }
 
     with open(path, "w") as f:
         yaml.dump(data, f, default_flow_style=False, sort_keys=False)
