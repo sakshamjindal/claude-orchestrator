@@ -12,6 +12,14 @@ from ..widgets.nav_bar import HeaderBar
 from ..widgets.phase_bar import PhaseBar
 
 
+def _sanitize_id(agent_id: str) -> str:
+    """Sanitize agent ID for use in CSS selectors.
+
+    Replaces periods with hyphens since CSS IDs cannot contain periods.
+    """
+    return agent_id.replace(".", "-")
+
+
 class DashboardScreen(Screen):
     """Main dashboard showing all phases and agents."""
 
@@ -119,7 +127,7 @@ class DashboardScreen(Screen):
                         agent,
                         show_output=True,
                         output_lines=3,
-                        id=f"agent-card-{agent.full_id}",
+                        id=f"agent-card-{_sanitize_id(agent.full_id)}",
                     )
 
     def _get_summary_text(self) -> str:
@@ -168,7 +176,7 @@ class DashboardScreen(Screen):
             for agent in phase.agents:
                 try:
                     agent_card = self.query_one(
-                        f"#agent-card-{agent.full_id}",
+                        f"#agent-card-{_sanitize_id(agent.full_id)}",
                         AgentCard,
                     )
                     agent_card.update_agent(agent)
